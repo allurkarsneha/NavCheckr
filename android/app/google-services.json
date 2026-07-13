@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "973327154789",
+    "project_id": "navcheckr",
+    "storage_bucket": "navcheckr.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:973327154789:android:905cfa4493c963b5c2508c",
+        "android_client_info": {
+          "package_name": "com.example.navcheckr_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_ZL26N9Q6A2q0E23EbQChrtwYFf5YA_w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
