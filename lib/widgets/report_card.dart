@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/report.dart';
+import '../screens/report_details_screen.dart';
 import '../theme/app_colors.dart';
 
 /// Compact card summarizing a single report. Status is conveyed by BOTH an
 /// icon and a text label (never color alone) for accessibility.
+/// Tapping opens the full [ReportDetailsScreen] unless [onTap] overrides it.
 class ReportCard extends StatelessWidget {
-  const ReportCard({super.key, required this.report});
+  const ReportCard({super.key, required this.report, this.onTap});
 
   final Report report;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -18,9 +21,17 @@ class ReportCard extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap ??
+            () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ReportDetailsScreen(report: report),
+                  ),
+                ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
@@ -92,6 +103,7 @@ class ReportCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

@@ -5,6 +5,7 @@
 // that the Week-1 spine relies on.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navcheckr_app/models/confirmation.dart';
 import 'package:navcheckr_app/models/report.dart';
 import 'package:navcheckr_app/theme/app_colors.dart';
 
@@ -31,5 +32,13 @@ void main() {
     expect(Severity.low.color, AppColors.safe);
     expect(Severity.medium.color, AppColors.caution);
     expect(Severity.high.color, AppColors.unsafe);
+  });
+
+  test('ConfirmationType.fromId parses known ids and rejects unknown', () {
+    expect(ConfirmationType.fromId('still_happening'),
+        ConfirmationType.stillHappening);
+    expect(ConfirmationType.fromId('resolved'), ConfirmationType.resolved);
+    expect(ConfirmationType.fromId('helpful'), ConfirmationType.helpful);
+    expect(ConfirmationType.fromId('bogus'), isNull);
   });
 }

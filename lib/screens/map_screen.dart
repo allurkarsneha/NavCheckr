@@ -5,7 +5,6 @@ import '../models/report.dart';
 import '../services/report_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/report_card.dart';
-import 'add_report_screen.dart';
 
 /// Home filter chips shown above the map. Each maps to a set of categories.
 enum HomeFilter {
@@ -57,12 +56,6 @@ class _MapScreenState extends State<MapScreen> {
       ..showSnackBar(SnackBar(content: Text('$what coming soon')));
   }
 
-  void _openAddReport() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const AddReportScreen()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final reports = context.read<ReportService>();
@@ -91,12 +84,7 @@ class _MapScreenState extends State<MapScreen> {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openAddReport,
-        backgroundColor: AppColors.coral,
-        tooltip: 'Add a report',
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
+      // No FAB here: the bottom-nav center button is the single Add Report entry.
     );
   }
 }
