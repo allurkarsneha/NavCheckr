@@ -1,30 +1,35 @@
-// This is a basic Flutter widget test.
+// Basic smoke tests for NavCheckr that do not require Firebase.
 //
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// The full app initializes Firebase in main(), so widget-pumping the whole
+// app needs the Firebase test harness. These tests cover pure model logic
+// that the Week-1 spine relies on.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:navcheckr_app/main.dart';
+import 'package:navcheckr_app/models/report.dart';
+import 'package:navcheckr_app/theme/app_colors.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('ReportCategory.fromId round-trips and falls back to other', () {
+    expect(ReportCategory.fromId('poorLighting'), ReportCategory.poorLighting);
+    expect(ReportCategory.fromId('nope'), ReportCategory.other);
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  test('positive categories are flagged as positive', () {
+    expect(ReportCategory.positiveSafeArea.isPositive, isTrue);
+    expect(ReportCategory.wellLit.isPositive, isTrue);
+    expect(ReportCategory.poorLighting.isPositive, isFalse);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  test('Severity and TimeOfDay4 parse with safe fallbacks', () {
+    expect(Severity.fromId('high'), Severity.high);
+    expect(Severity.fromId('bogus'), Severity.low);
+    expect(TimeOfDay4.fromId('night'), TimeOfDay4.night);
+    expect(TimeOfDay4.fromId('bogus'), TimeOfDay4.night);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('severity color coding: low=green, medium=amber, high=coral', () {
+    expect(Severity.low.color, AppColors.safe);
+    expect(Severity.medium.color, AppColors.caution);
+    expect(Severity.high.color, AppColors.unsafe);
   });
 }

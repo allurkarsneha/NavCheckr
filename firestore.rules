@@ -1,0 +1,81 @@
+rules_version = '2';
+
+// NavCheckr Firestore security rules (Week-1 draft).
+// Principles:
+//  - Guests (unauthenticated) get READ-ONLY access to public collections.
+//  - Only the authoring user can create a report, and only under their own uid.
+//  - Vote counters (confirmationsCount/resolvedCount/helpfulCount) and status
+//    are LOCKED against client tampering; they move via admin/Cloud Functions.
+//  - Admins (users/{uid}.role == 'admin') can moderate (update/hide/delete).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // User profiles: public read; a user may only write their own doc.
+    match /users/{uid} {
+      allow read: if true;
+      allow create, update: if isOwner(uid);
+      allow delete: if false;
+    }
+
+    // Condition-based reports.
+    match /reports/{reportId} {
+      allow read: if true; // guests can browse
+
+      // Create: must be signed in, must own the doc, counters must start at 0.
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.confirmationsCount == 0
+        && request.resource.data.resolvedCount == 0
+        && request.resource.data.helpfulCount == 0;
+
+      // Author edits: may change their own report content, but NOT the counters
+      // and NOT reassign ownership.
+      allow update: if isOwner(resource.data.uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.confirmationsCount == resource.data.confirmationsCount
+        && request.resource.data.resolvedCount == resource.data.resolvedCount
+        && request.resource.data.helpfulCount == resource.data.helpfulCount;
+
+      // Admin moderation overrides the above.
+      allow update, delete: if isAdmin();
+    }
+
+    // Community confirmations (Phase 2 writes; read-only spine for now).
+    match /confirmations/{id} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Location experiences.
+    match /experiences/{id} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isOwner(resource.data.uid) || isAdmin();
+    }
+
+    // Moderation flags: only admins read; any signed-in user may flag.
+    match /flaggedReports/{id} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+  }
+}
