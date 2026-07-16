@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../models/report.dart';
+import '../services/location_service.dart';
 import '../services/report_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/report_card.dart';
+import 'report_details_screen.dart';
 
 /// Home filter chips shown above the map. Each maps to a set of categories.
 enum HomeFilter {
@@ -37,9 +40,8 @@ enum HomeFilter {
   }
 }
 
-/// The Map tab IS the Home screen. Its central placeholder is where the real
-/// GoogleMap widget will be mounted once an API key is configured — the rest of
-/// the screen (search, filters, nearby reports) stays the same.
+/// The Map tab IS the Home screen: a live GoogleMap with report pins on top,
+/// and a filterable "Nearby Reports" list below.
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
 
@@ -48,7 +50,36 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
+  // U.S.-focused: show miles in the UI, convert to km for the geohash query.
+  static const double nearbyRadiusMiles = 3.0;
+  static const double nearbyRadiusKm = nearbyRadiusMiles * 1.60934;
+
+  // TODO(notifications): future FCM logic (not implemented yet):
+  //  - notify nearby users for high-severity reports within their radius
+  //  - notify a report's creator when others confirm or mark it resolved
+  //  - user notification preferences: 1 mile / 3 miles / 5 miles,
+  //    high-severity only, night alerts, accessibility alerts
+
   HomeFilter _filter = HomeFilter.all;
+  LatLng? _center; // user's current location, if permission granted
+  bool _locationChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initLocation();
+  }
+
+  Future<void> _initLocation() async {
+    final result = await LocationService().getCurrentPosition();
+    if (!mounted) return;
+    setState(() {
+      if (result.ok) {
+        _center = LatLng(result.position!.latitude, result.position!.longitude);
+      }
+      _locationChecked = true;
+    });
+  }
 
   void _soon(String what) {
     ScaffoldMessenger.of(context)
@@ -59,6 +90,16 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final reports = context.read<ReportService>();
+    final nearbyMode = _center != null;
+
+    // Nearby (within radius) when we have a location; otherwise recent reports.
+    final stream = nearbyMode
+        ? reports.watchNearby(
+            latitude: _center!.latitude,
+            longitude: _center!.longitude,
+            radiusKm: nearbyRadiusKm,
+          )
+        : reports.watchRecent();
 
     return Scaffold(
       body: SafeArea(
@@ -66,25 +107,131 @@ class _MapScreenState extends State<MapScreen> {
         child: Column(
           children: [
             _TopBar(
+              // TODO: hamburger menu later opens settings/preferences/admin.
               onMenu: () => _soon('Menu'),
+              // TODO: search later becomes destination/place search.
               onSearch: () => _soon('Search'),
+              // TODO: notifications later use FCM.
               onNotifications: () => _soon('Notifications'),
             ),
             _FilterChips(
               selected: _filter,
               onSelect: (f) => setState(() => _filter = f),
             ),
-            const _MapPlaceholder(),
             Expanded(
-              child: _NearbyReports(
-                stream: reports.watchRecent(),
-                filter: _filter,
-              ),
+              child: !_locationChecked
+                  ? const Center(child: CircularProgressIndicator())
+                  : StreamBuilder<List<Report>>(
+                      stream: stream,
+                      builder: (context, snapshot) {
+                        final loading = snapshot.connectionState ==
+                            ConnectionState.waiting;
+                        final all = snapshot.data ?? const <Report>[];
+                        final filtered = all
+                            .where((r) => _filter.matches(r.category))
+                            .toList();
+
+                        return Column(
+                          children: [
+                            _HomeMap(center: _center, reports: filtered),
+                            Expanded(
+                              child: _NearbyList(
+                                subtitle: nearbyMode
+                                    ? 'Within ${nearbyRadiusMiles.toStringAsFixed(0)} miles'
+                                    : 'Recent reports',
+                                loading: loading,
+                                error: snapshot.error,
+                                hasAny: all.isNotEmpty,
+                                filtered: filtered,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
             ),
           ],
         ),
       ),
       // No FAB here: the bottom-nav center button is the single Add Report entry.
+    );
+  }
+}
+
+/// Fixed-height live map with report markers, centered on the user's location
+/// (passed in from the parent, which already resolved the permission).
+class _HomeMap extends StatefulWidget {
+  const _HomeMap({required this.center, required this.reports});
+  final LatLng? center;
+  final List<Report> reports;
+
+  @override
+  State<_HomeMap> createState() => _HomeMapState();
+}
+
+class _HomeMapState extends State<_HomeMap> {
+  static const _fallback = LatLng(37.3496, -121.9390); // Santa Clara
+  GoogleMapController? _controller;
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  double _hue(Report r) {
+    if (r.category.isPositive) return BitmapDescriptor.hueGreen;
+    switch (r.severity) {
+      case Severity.high:
+        return BitmapDescriptor.hueRed;
+      case Severity.medium:
+        return BitmapDescriptor.hueOrange;
+      case Severity.low:
+        return BitmapDescriptor.hueYellow;
+    }
+  }
+
+  Set<Marker> _markers() {
+    return widget.reports
+        .where((r) => r.latitude != null && r.longitude != null)
+        .map(
+          (r) => Marker(
+            markerId: MarkerId(r.id),
+            position: LatLng(r.latitude!, r.longitude!),
+            icon: BitmapDescriptor.defaultMarkerWithHue(_hue(r)),
+            infoWindow: InfoWindow(title: r.title, snippet: r.category.label),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ReportDetailsScreen(report: r),
+              ),
+            ),
+          ),
+        )
+        .toSet();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 240,
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: GoogleMap(
+        initialCameraPosition: CameraPosition(
+          target: widget.center ?? _fallback,
+          zoom: 14,
+        ),
+        onMapCreated: (c) => _controller = c,
+        markers: _markers(),
+        myLocationEnabled: widget.center != null,
+        myLocationButtonEnabled: widget.center != null,
+        zoomControlsEnabled: false,
+        mapToolbarEnabled: false,
+      ),
     );
   }
 }
@@ -181,75 +328,33 @@ class _FilterChips extends StatelessWidget {
   }
 }
 
-class _MapPlaceholder extends StatelessWidget {
-  const _MapPlaceholder();
+class _NearbyList extends StatelessWidget {
+  const _NearbyList({
+    required this.subtitle,
+    required this.loading,
+    required this.error,
+    required this.hasAny,
+    required this.filtered,
+  });
+
+  final String subtitle;
+  final bool loading;
+  final Object? error;
+  final bool hasAny;
+  final List<Report> filtered;
 
   @override
   Widget build(BuildContext context) {
-    // Fixed-height slot so swapping in a bounded GoogleMap later is trivial.
-    return Container(
-      height: 240,
-      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider),
-      ),
-      child: const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.map_outlined, size: 44, color: AppColors.burgundy),
-            SizedBox(height: 10),
-            Text(
-              'Google Map will appear here',
-              style: TextStyle(
-                color: AppColors.burgundy,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            SizedBox(height: 4),
-            Text(
-              'Add an API key to render the live map with report pins.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _NearbyReports extends StatelessWidget {
-  const _NearbyReports({required this.stream, required this.filter});
-  final Stream<List<Report>> stream;
-  final HomeFilter filter;
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<List<Report>>(
-      stream: stream,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return _empty(
-            Icons.error_outline,
-            'Could not load reports',
-            '${snapshot.error}',
-          );
-        }
-        final all = snapshot.data ?? const <Report>[];
-        final items =
-            all.where((r) => filter.matches(r.category)).toList();
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Text(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              const Text(
                 'Nearby Reports',
                 style: TextStyle(
                   fontSize: 16,
@@ -257,25 +362,43 @@ class _NearbyReports extends StatelessWidget {
                   color: AppColors.burgundy,
                 ),
               ),
-            ),
-            Expanded(
-              child: items.isEmpty
-                  ? _empty(
-                      Icons.inbox_outlined,
-                      all.isEmpty ? 'No reports yet' : 'Nothing for this filter',
-                      all.isEmpty
-                          ? 'Be the first — tap + to add a condition report.'
-                          : 'Try a different category filter above.',
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 88),
-                      itemCount: items.length,
-                      itemBuilder: (_, i) => ReportCard(report: items[i]),
-                    ),
-            ),
-          ],
-        );
-      },
+              const SizedBox(width: 8),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _body(context)),
+      ],
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    if (loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (error != null) {
+      return _empty(Icons.error_outline, 'Could not load reports', '$error');
+    }
+    if (filtered.isEmpty) {
+      return _empty(
+        Icons.inbox_outlined,
+        hasAny ? 'Nothing for this filter' : 'No reports yet',
+        hasAny
+            ? 'Try a different category filter above.'
+            : 'Be the first — tap + to add a condition report.',
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 88),
+      itemCount: filtered.length,
+      itemBuilder: (_, i) => ReportCard(report: filtered[i]),
     );
   }
 

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:geoflutterfire_plus/geoflutterfire_plus.dart';
 import '../models/confirmation.dart';
 import '../models/report.dart';
 
@@ -29,6 +30,39 @@ class ReportService {
         .map((s) => s.docs.map(Report.fromDoc).toList());
   }
 
+  /// Live stream of active reports within [radiusKm] of a point, newest first.
+  /// Uses geohash range queries (geoflutterfire_plus) on the `position` field;
+  /// status/recency are filtered client-side, so no composite index is needed.
+  Stream<List<Report>> watchNearby({
+    required double latitude,
+    required double longitude,
+    double radiusKm = 2,
+  }) {
+    final geoRef = GeoCollectionReference<Map<String, dynamic>>(_col);
+    final center = GeoFirePoint(GeoPoint(latitude, longitude));
+    return geoRef
+        .subscribeWithin(
+          center: center,
+          radiusInKm: radiusKm,
+          field: 'position',
+          geopointFrom: (data) =>
+              (data['position'] as Map<String, dynamic>)['geopoint'] as GeoPoint,
+          strictMode: true,
+        )
+        .map((docs) {
+      final reports = docs
+          .map(Report.fromDoc)
+          .where((r) => r.status == ReportStatus.active)
+          .toList()
+        ..sort((a, b) {
+          final ad = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bd = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bd.compareTo(ad);
+        });
+      return reports;
+    });
+  }
+
   /// Live stream of a single user's reports, newest first.
   /// Requires composite index: reports(uid ASC, createdAt DESC).
   Stream<List<Report>> watchByUser(String uid, {int limit = 100}) {
@@ -50,11 +84,21 @@ class ReportService {
     required TimeOfDay4 timeOfDay,
     double? latitude,
     double? longitude,
+    String? placeLabel,
     bool anonymous = false,
   }) async {
     final user = _auth.currentUser;
     if (user == null) {
       throw StateError('You must be signed in to submit a report.');
+    }
+
+    // Compute geohash + geoflutterfire `position` when we have coordinates.
+    String? geohash;
+    Map<String, dynamic>? position;
+    if (latitude != null && longitude != null) {
+      final geoPoint = GeoFirePoint(GeoPoint(latitude, longitude));
+      geohash = geoPoint.geohash;
+      position = geoPoint.data; // {geohash, geopoint} for radius queries
     }
 
     final report = Report(
@@ -67,10 +111,15 @@ class ReportService {
       timeOfDay: timeOfDay,
       latitude: latitude,
       longitude: longitude,
+      geohash: geohash,
+      placeLabel: placeLabel,
       anonymous: anonymous,
     );
 
-    final ref = await _col.add(report.toCreateMap());
+    final data = report.toCreateMap();
+    if (position != null) data['position'] = position;
+
+    final ref = await _col.add(data);
     return ref.id;
   }
 

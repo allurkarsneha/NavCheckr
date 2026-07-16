@@ -1,8 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- NavCheckr needs the device location to center the map and to attach a
+         location to reports. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
         android:label="navcheckr_app"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Google Maps SDK key. Replace the placeholder with your RESTRICTED
+             Android Maps API key (do not commit a real key to a public repo). -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyDIuEK7VdfUwMMJ3ht9GtYrhqtU6QFasxk"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

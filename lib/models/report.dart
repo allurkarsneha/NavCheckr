@@ -71,6 +71,7 @@ class Report {
   final double? latitude;
   final double? longitude;
   final String? geohash;
+  final String? placeLabel;
   final String? photoUrl;
   final ReportStatus status;
   final int confirmationsCount;
@@ -90,6 +91,7 @@ class Report {
     this.latitude,
     this.longitude,
     this.geohash,
+    this.placeLabel,
     this.photoUrl,
     this.status = ReportStatus.active,
     this.confirmationsCount = 0,
@@ -98,6 +100,19 @@ class Report {
     this.anonymous = false,
     this.createdAt,
   });
+
+  /// Human-readable location for display in cards and details.
+  /// Prefers a place name; falls back to a generic label for map-tapped
+  /// coordinates; otherwise reports that no location is attached.
+  String get locationText {
+    if ((placeLabel ?? '').trim().isNotEmpty) return placeLabel!;
+    if (latitude != null && longitude != null) return 'Selected map location';
+    return 'Location unavailable';
+  }
+
+  // TODO(ai-moderation): a future Cloud Function should scan `title`/
+  // `description` for people-targeting language and suggest condition-based
+  // wording before the report is published. Not implemented yet (no AI/LLM).
 
   /// Fields written on CREATE. Counters start at 0 and are locked by security
   /// rules so clients cannot inflate them.
@@ -111,6 +126,7 @@ class Report {
         'latitude': latitude,
         'longitude': longitude,
         'geohash': geohash,
+        'placeLabel': placeLabel,
         'photoUrl': photoUrl,
         'status': ReportStatus.active.name,
         'confirmationsCount': 0,
@@ -139,6 +155,7 @@ class Report {
       latitude: (d['latitude'] as num?)?.toDouble(),
       longitude: (d['longitude'] as num?)?.toDouble(),
       geohash: d['geohash'] as String?,
+      placeLabel: d['placeLabel'] as String?,
       photoUrl: d['photoUrl'] as String?,
       status: ReportStatus.values.firstWhere(
         (s) => s.name == d['status'],

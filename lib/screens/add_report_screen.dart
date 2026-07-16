@@ -1,10 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../models/report.dart';
+import '../services/location_service.dart';
 import '../services/report_service.dart';
 import '../theme/app_colors.dart';
+import 'pick_location_screen.dart';
 
 /// Add a condition-based report. NavCheckr reports places, not people — the
 /// category list is deliberately limited to conditions.
@@ -23,6 +26,10 @@ class _AddReportScreenState extends State<AddReportScreen> {
   final _description = TextEditingController();
   bool _anonymous = false;
   bool _submitting = false;
+
+  LatLng? _location;
+  String? _placeLabel;
+  bool _locating = false;
 
   // Tracks whether the user typed their own title. While false, selecting a
   // category auto-fills the title from the category label.
@@ -48,6 +55,37 @@ class _AddReportScreenState extends State<AddReportScreen> {
     });
   }
 
+  Future<void> _useCurrentLocation() async {
+    setState(() => _locating = true);
+    final result = await LocationService().getCurrentPosition();
+    if (!mounted) return;
+    setState(() {
+      _locating = false;
+      if (result.ok) {
+        _location = LatLng(
+          result.position!.latitude,
+          result.position!.longitude,
+        );
+        _placeLabel = null; // current location has no place name
+      }
+    });
+    if (!result.ok) _snack(result.message);
+  }
+
+  Future<void> _chooseOnMap() async {
+    final picked = await Navigator.of(context).push<PickedLocation>(
+      MaterialPageRoute(
+        builder: (_) => PickLocationScreen(initial: _location),
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _location = picked.latLng;
+        _placeLabel = picked.label;
+      });
+    }
+  }
+
   Future<void> _submit() async {
     if (_isGuest) {
       _snack('Sign in to submit a report. Guests can only browse.');
@@ -64,6 +102,10 @@ class _AddReportScreenState extends State<AddReportScreen> {
           : 'Please enter a title.');
       return;
     }
+    if (_location == null) {
+      _snack('Please choose a location for this report.');
+      return;
+    }
     setState(() => _submitting = true);
     try {
       await context.read<ReportService>().addReport(
@@ -72,6 +114,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
             severity: _severity,
             description: _description.text,
             timeOfDay: _timeOfDay,
+            latitude: _location!.latitude,
+            longitude: _location!.longitude,
+            placeLabel: _placeLabel,
             anonymous: _anonymous,
           );
       if (!mounted) return;
@@ -149,6 +194,16 @@ class _AddReportScreenState extends State<AddReportScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          const _SectionLabel('Location'),
+          const SizedBox(height: 8),
+          _LocationPicker(
+            location: _location,
+            placeLabel: _placeLabel,
+            locating: _locating,
+            onUseCurrent: _useCurrentLocation,
+            onChooseOnMap: _chooseOnMap,
+          ),
+          const SizedBox(height: 24),
           const _SectionLabel('Severity'),
           const SizedBox(height: 8),
           _SeverityPicker(
@@ -216,6 +271,90 @@ class _SectionLabel extends StatelessWidget {
         fontWeight: FontWeight.w800,
         color: AppColors.burgundy,
       ),
+    );
+  }
+}
+
+class _LocationPicker extends StatelessWidget {
+  const _LocationPicker({
+    required this.location,
+    required this.placeLabel,
+    required this.locating,
+    required this.onUseCurrent,
+    required this.onChooseOnMap,
+  });
+
+  final LatLng? location;
+  final String? placeLabel;
+  final bool locating;
+  final VoidCallback onUseCurrent;
+  final VoidCallback onChooseOnMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasLocation = location != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: hasLocation
+                ? AppColors.safe.withValues(alpha: 0.12)
+                : AppColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: hasLocation ? AppColors.safe : AppColors.divider,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                hasLocation ? Icons.location_on : Icons.location_off_outlined,
+                color: hasLocation ? AppColors.safe : AppColors.textSecondary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  !hasLocation
+                      ? 'No location selected yet.'
+                      : (placeLabel ??
+                          'Location set: '
+                              '${location!.latitude.toStringAsFixed(5)}, '
+                              '${location!.longitude.toStringAsFixed(5)}'),
+                  style: const TextStyle(color: AppColors.textPrimary),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: locating ? null : onUseCurrent,
+                icon: locating
+                    ? const SizedBox(
+                        height: 16,
+                        width: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.my_location, size: 18),
+                label: const Text('Use current'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onChooseOnMap,
+                icon: const Icon(Icons.map_outlined, size: 18),
+                label: const Text('Choose on map'),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -116,6 +116,24 @@ class ReportDetailsScreen extends StatelessWidget {
                     ),
                 ],
               ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.place_outlined,
+                      size: 16, color: AppColors.burgundy),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      report.locationText,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               if (report.createdAt != null) ...[
                 const SizedBox(height: 10),
                 Text(
