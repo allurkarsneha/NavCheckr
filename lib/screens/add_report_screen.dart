@@ -7,6 +7,7 @@ import '../models/report.dart';
 import '../services/location_service.dart';
 import '../services/report_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/gradient_button.dart';
 import 'pick_location_screen.dart';
 
 /// Add a condition-based report. NavCheckr reports places, not people — the
@@ -31,15 +32,34 @@ class _AddReportScreenState extends State<AddReportScreen> {
   String? _placeLabel;
   bool _locating = false;
 
+  // Current device location, resolved once, used to bias place search and to
+  // center the map picker even before the user picks a point.
+  LatLng? _deviceLocation;
+
   // Tracks whether the user typed their own title. While false, selecting a
   // category auto-fills the title from the category label.
   bool _titleManuallyEdited = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveDeviceLocation();
+  }
 
   @override
   void dispose() {
     _title.dispose();
     _description.dispose();
     super.dispose();
+  }
+
+  Future<void> _resolveDeviceLocation() async {
+    final result = await LocationService().getCurrentPosition();
+    if (!mounted || !result.ok) return;
+    setState(() {
+      _deviceLocation =
+          LatLng(result.position!.latitude, result.position!.longitude);
+    });
   }
 
   bool get _isGuest => FirebaseAuth.instance.currentUser == null;
@@ -73,9 +93,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
   }
 
   Future<void> _chooseOnMap() async {
+    // Seed the picker with a location so map search is biased near the user
+    // even before a pin is dropped (fixes "No places found" for generic terms
+    // like "coffee" / "bus stop").
     final picked = await Navigator.of(context).push<PickedLocation>(
       MaterialPageRoute(
-        builder: (_) => PickLocationScreen(initial: _location),
+        builder: (_) => PickLocationScreen(initial: _location ?? _deviceLocation),
       ),
     );
     if (picked != null && mounted) {
@@ -238,19 +261,11 @@ class _AddReportScreenState extends State<AddReportScreen> {
             title: const Text('Post anonymously'),
             subtitle: const Text('Your name will be hidden on this report.'),
           ),
-          const SizedBox(height: 12),
-          ElevatedButton(
+          const SizedBox(height: 16),
+          GradientButton(
+            label: 'Submit Report',
+            loading: _submitting,
             onPressed: _submitting ? null : _submit,
-            child: _submitting
-                ? const SizedBox(
-                    height: 22,
-                    width: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Text('Submit Report'),
           ),
         ],
       ),

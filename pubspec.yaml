@@ -49,6 +49,7 @@ dependencies:
   provider: ^6.1.5+1
   cloud_functions: ^6.3.5
   geoflutterfire_plus: ^0.0.34
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

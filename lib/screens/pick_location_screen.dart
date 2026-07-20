@@ -58,7 +58,7 @@ class _PickLocationScreenState extends State<PickLocationScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _searching = true);
     try {
-      final results = await _places.searchText(query);
+      final results = await _places.searchText(query, bias: _picked ?? widget.initial);
       if (!mounted) return;
       setState(() => _results = results);
       if (results.isEmpty) {

@@ -1,11 +1,14 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/confirmation.dart';
 import '../models/report.dart';
 import '../services/report_service.dart';
+import '../state/map_focus.dart';
 import '../theme/app_colors.dart';
 
 /// Full detail view for a single report, with community confirm actions.
@@ -42,108 +45,107 @@ class ReportDetailsScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
-              Row(
-                children: [
-                  Container(
-                    height: 48,
-                    width: 48,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(report.category.icon, color: accent),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              const _PhotoPlaceholder(),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.divider),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          report.title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
+                        Container(
+                          height: 48,
+                          width: 48,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
                           ),
+                          child: Icon(report.category.icon, color: accent),
                         ),
-                        Text(
-                          report.category.label,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: accent,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                report.title,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                report.category.label,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: accent,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _Chip(
-                    icon: report.category.isPositive
-                        ? Icons.check_circle_outline
-                        : Icons.priority_high,
-                    label: report.category.isPositive
-                        ? 'Positive'
-                        : '${report.severity.label} severity',
-                    color: accent,
-                  ),
-                  _Chip(
-                    icon: Icons.schedule,
-                    label: 'Noticed: ${report.timeOfDay.label}',
-                    color: AppColors.textSecondary,
-                  ),
-                  _Chip(
-                    icon: report.status == ReportStatus.resolved
-                        ? Icons.task_alt
-                        : Icons.circle_notifications_outlined,
-                    label: report.status == ReportStatus.resolved
-                        ? 'Resolved'
-                        : 'Active',
-                    color: report.status == ReportStatus.resolved
-                        ? AppColors.safe
-                        : AppColors.caution,
-                  ),
-                  if (report.anonymous)
-                    const _Chip(
-                      icon: Icons.visibility_off_outlined,
-                      label: 'Anonymous',
-                      color: AppColors.textSecondary,
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _Chip(
+                          icon: report.category.isPositive
+                              ? Icons.check_circle_outline
+                              : Icons.priority_high,
+                          label: report.category.isPositive
+                              ? 'Positive'
+                              : '${report.severity.label} severity',
+                          color: accent,
+                        ),
+                        _Chip(
+                          icon: Icons.schedule,
+                          label: 'Noticed: ${report.timeOfDay.label}',
+                          color: AppColors.textSecondary,
+                        ),
+                        _Chip(
+                          icon: report.status == ReportStatus.resolved
+                              ? Icons.task_alt
+                              : Icons.circle_notifications_outlined,
+                          label: report.status == ReportStatus.resolved
+                              ? 'Resolved'
+                              : 'Active',
+                          color: report.status == ReportStatus.resolved
+                              ? AppColors.safe
+                              : AppColors.caution,
+                        ),
+                        if (report.anonymous)
+                          const _Chip(
+                            icon: Icons.visibility_off_outlined,
+                            label: 'Anonymous',
+                            color: AppColors.textSecondary,
+                          ),
+                      ],
                     ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.place_outlined,
-                      size: 16, color: AppColors.burgundy),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      report.locationText,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 13,
+                    const SizedBox(height: 12),
+                    _LocationSection(report: report),
+                    if (report.createdAt != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Reported ${DateFormat.yMMMd().add_jm().format(report.createdAt!.toLocal())}',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 13,
+                        ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              if (report.createdAt != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Reported ${DateFormat.yMMMd().add_jm().format(report.createdAt!.toLocal())}',
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                  ),
+                    ],
+                  ],
                 ),
-              ],
+              ),
               const SizedBox(height: 20),
               const _SectionLabel('Description'),
               const SizedBox(height: 6),
@@ -157,6 +159,10 @@ class ReportDetailsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
+              // TODO(add-experience): add an "Add Your Experience" CTA here and
+              // a full Add Experience flow (feeling / time-of-day / tags) later.
+              // TODO(bus-stop-details): link to a Bus Stop Details screen when
+              // the report is at a transit stop, per the approved mockup.
               const _SectionLabel('Community input'),
               const SizedBox(height: 4),
               const Text(
@@ -437,6 +443,162 @@ class _SectionLabel extends StatelessWidget {
         color: AppColors.burgundy,
       ),
     );
+  }
+}
+
+/// Placeholder banner where report photos will appear.
+/// TODO(photo-support): show real photos here once Firebase Storage photo
+/// upload is added to Add Report. No fake images and no upload in this step.
+class _PhotoPlaceholder extends StatelessWidget {
+  const _PhotoPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 150,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.photo_camera_outlined,
+                size: 34, color: AppColors.burgundy),
+            SizedBox(height: 8),
+            Text(
+              'Photos coming soon',
+              style: TextStyle(
+                color: AppColors.burgundy,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Location line + map actions. Shows action buttons only when the report has
+/// real coordinates. Coordinates are shown only when there is no place label.
+class _LocationSection extends StatelessWidget {
+  const _LocationSection({required this.report});
+  final Report report;
+
+  bool get _hasCoords => report.latitude != null && report.longitude != null;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.place_outlined,
+                size: 16, color: AppColors.burgundy),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                report.locationText,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_hasCoords && (report.placeLabel ?? '').trim().isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, top: 2),
+            child: Text(
+              '${report.latitude!.toStringAsFixed(5)}, '
+              '${report.longitude!.toStringAsFixed(5)}',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        if (_hasCoords) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _viewOnMap(context),
+                style: _actionStyle,
+                icon: const Icon(Icons.map_outlined, size: 16),
+                label: const Text('View on NavCheckr Map'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openInGoogleMaps(context),
+                style: _actionStyle,
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('Open in Google Maps'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _getDirections(context),
+                style: _actionStyle,
+                icon: const Icon(Icons.directions_walk, size: 16),
+                label: const Text('Get Directions'),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  ButtonStyle get _actionStyle => OutlinedButton.styleFrom(
+        foregroundColor: AppColors.burgundy,
+        side: const BorderSide(color: AppColors.burgundy),
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      );
+
+  void _viewOnMap(BuildContext context) {
+    // Focus only — no directions. Pop just this screen so the previous tab's
+    // navigation stack stays intact; MainShell switches to the Map tab.
+    // TODO: also programmatically select/open the report's marker info window.
+    context.read<MapFocusController>().requestFocus(
+          LatLng(report.latitude!, report.longitude!),
+          title: report.title,
+        );
+    Navigator.of(context).pop();
+  }
+
+  void _getDirections(BuildContext context) {
+    // In-app NavCheckr route preview from current location — NOT external Maps.
+    context.read<MapFocusController>().requestDirections(
+          LatLng(report.latitude!, report.longitude!),
+          title: report.title,
+        );
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _openInGoogleMaps(BuildContext context) async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/search/?api=1'
+      '&query=${report.latitude},${report.longitude}',
+    );
+    await _launch(context, uri);
+  }
+
+  Future<void> _launch(BuildContext context, Uri uri) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open Google Maps.')),
+      );
+    }
   }
 }
 

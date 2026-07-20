@@ -63,6 +63,28 @@ class ReportService {
     });
   }
 
+  /// One-time fetch of active reports within [radiusKm] of a point.
+  /// Used to gather candidate reports for route scoring (no composite index).
+  Future<List<Report>> fetchNearbyOnce({
+    required double latitude,
+    required double longitude,
+    required double radiusKm,
+  }) async {
+    final geoRef = GeoCollectionReference<Map<String, dynamic>>(_col);
+    final docs = await geoRef.fetchWithin(
+      center: GeoFirePoint(GeoPoint(latitude, longitude)),
+      radiusInKm: radiusKm,
+      field: 'position',
+      geopointFrom: (data) =>
+          (data['position'] as Map<String, dynamic>)['geopoint'] as GeoPoint,
+      strictMode: true,
+    );
+    return docs
+        .map(Report.fromDoc)
+        .where((r) => r.status == ReportStatus.active)
+        .toList();
+  }
+
   /// Live stream of a single user's reports, newest first.
   /// Requires composite index: reports(uid ASC, createdAt DESC).
   Stream<List<Report>> watchByUser(String uid, {int limit = 100}) {
@@ -137,6 +159,24 @@ class ReportService {
             .map(Confirmation.fromDoc)
             .whereType<Confirmation>()
             .toList());
+  }
+
+  /// Total "helpful" confirmations RECEIVED across the given reports (i.e. the
+  /// user's own report ids). Computed from real `confirmations` docs because
+  /// the `reports.helpfulCount` counter is not maintained yet. Uses single-field
+  /// `whereIn` on reportId (no composite index) and filters type client-side.
+  Future<int> countHelpfulReceived(List<String> reportIds) async {
+    if (reportIds.isEmpty) return 0;
+    var total = 0;
+    for (var i = 0; i < reportIds.length; i += 10) {
+      final end = (i + 10 < reportIds.length) ? i + 10 : reportIds.length;
+      final chunk = reportIds.sublist(i, end);
+      final snap = await _confirmations.where('reportId', whereIn: chunk).get();
+      total += snap.docs
+          .where((d) => d.data()['type'] == ConfirmationType.helpful.id)
+          .length;
+    }
+    return total;
   }
 
   /// Adds a confirmation using a deterministic doc id

@@ -1,4 +1,5 @@
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 /// A single place search result returned by the backend.
 class PlaceResult {
@@ -43,13 +44,20 @@ class PlacesService {
 
   final FirebaseFunctions _functions;
 
-  Future<List<PlaceResult>> searchText(String query) async {
+  /// Searches for places. When [bias] is provided, results are biased toward
+  /// that location (the backend applies a ~10-mile radius); otherwise it falls
+  /// back to a plain, unbiased search.
+  Future<List<PlaceResult>> searchText(String query, {LatLng? bias}) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
 
     try {
       final callable = _functions.httpsCallable('searchPlacesText');
-      final result = await callable.call<dynamic>({'query': q});
+      final result = await callable.call<dynamic>({
+        'query': q,
+        if (bias != null) 'latitude': bias.latitude,
+        if (bias != null) 'longitude': bias.longitude,
+      });
       final raw = result.data;
       final list = (raw is Map && raw['results'] is List)
           ? raw['results'] as List

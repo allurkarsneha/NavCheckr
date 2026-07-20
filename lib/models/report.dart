@@ -106,7 +106,7 @@ class Report {
   /// coordinates; otherwise reports that no location is attached.
   String get locationText {
     if ((placeLabel ?? '').trim().isNotEmpty) return placeLabel!;
-    if (latitude != null && longitude != null) return 'Selected map location';
+    if (latitude != null && longitude != null) return 'Map-selected location';
     return 'Location unavailable';
   }
 

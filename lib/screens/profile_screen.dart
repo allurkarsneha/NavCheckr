@@ -23,56 +23,7 @@ class ProfileScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Profile')),
       body: Column(
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            color: AppColors.surfaceAlt,
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: AppColors.burgundy,
-                  child: Text(
-                    isGuest
-                        ? 'G'
-                        : (user.displayName?.isNotEmpty == true
-                                ? user.displayName![0]
-                                : (user.email?[0] ?? '?'))
-                            .toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isGuest
-                            ? 'Guest'
-                            : (user.displayName?.isNotEmpty == true
-                                ? user.displayName!
-                                : 'NavCheckr user'),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.burgundy,
-                        ),
-                      ),
-                      Text(
-                        isGuest ? 'Browsing only' : (user.email ?? ''),
-                        style: const TextStyle(color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _ProfileHeader(isGuest: isGuest, user: user, reports: reports),
           Expanded(
             child: isGuest
                 ? const _GuestBody()
@@ -95,6 +46,199 @@ class ProfileScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Profile header: gradient banner + avatar + name/handle, plus a stats row
+/// for signed-in users. Matches the approved mockup direction.
+/// TODO(profile-menu): add My Experiences / Saved Places / Trusted Contacts /
+/// Settings list items in a later step.
+class _ProfileHeader extends StatelessWidget {
+  const _ProfileHeader({
+    required this.isGuest,
+    required this.user,
+    required this.reports,
+  });
+
+  final bool isGuest;
+  final User? user;
+  final ReportService reports;
+
+  String get _initial {
+    if (isGuest) return 'G';
+    final name = user?.displayName;
+    if (name != null && name.isNotEmpty) return name[0].toUpperCase();
+    final email = user?.email;
+    if (email != null && email.isNotEmpty) return email[0].toUpperCase();
+    return '?';
+  }
+
+  String get _handle {
+    final email = user?.email ?? '';
+    final at = email.indexOf('@');
+    return at > 0 ? '@${email.substring(0, at)}' : email;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = isGuest
+        ? 'Guest'
+        : (user?.displayName?.isNotEmpty == true
+            ? user!.displayName!
+            : 'NavCheckr user');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      decoration: BoxDecoration(
+        gradient: isGuest ? null : AppColors.ctaGradient,
+        color: isGuest ? AppColors.surfaceAlt : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor:
+                    isGuest ? AppColors.burgundy : Colors.white24,
+                child: Text(
+                  _initial,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: isGuest ? AppColors.burgundy : Colors.white,
+                      ),
+                    ),
+                    Text(
+                      isGuest ? 'Browsing only' : _handle,
+                      style: TextStyle(
+                        color: isGuest
+                            ? AppColors.textSecondary
+                            : Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (!isGuest) ...[
+            const SizedBox(height: 16),
+            _ProfileStats(reports: reports, uid: user!.uid),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Real profile stats: Reports (count of the user's reports) and Helpful
+/// (total "helpful" confirmations received on those reports). "Community" was
+/// removed — there is no Community feature or metric backing it yet.
+class _ProfileStats extends StatelessWidget {
+  const _ProfileStats({required this.reports, required this.uid});
+  final ReportService reports;
+  final String uid;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Report>>(
+      stream: reports.watchByUser(uid),
+      builder: (context, snapshot) {
+        final list = snapshot.data;
+        final count = list?.length;
+        final ids = list?.map((r) => r.id).toList() ?? const <String>[];
+        return Row(
+          children: [
+            _StatTile(label: 'Reports', value: count?.toString() ?? '—'),
+            _HelpfulStat(reports: reports, reportIds: ids),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Loads and displays total helpful confirmations received, recomputing when
+/// the set of report ids changes.
+class _HelpfulStat extends StatefulWidget {
+  const _HelpfulStat({required this.reports, required this.reportIds});
+  final ReportService reports;
+  final List<String> reportIds;
+
+  @override
+  State<_HelpfulStat> createState() => _HelpfulStatState();
+}
+
+class _HelpfulStatState extends State<_HelpfulStat> {
+  int? _helpful;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HelpfulStat oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reportIds.join(',') != widget.reportIds.join(',')) {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final count = await widget.reports.countHelpfulReceived(widget.reportIds);
+    if (mounted) setState(() => _helpful = count);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _StatTile(label: 'Helpful', value: _helpful?.toString() ?? '—');
   }
 }
 

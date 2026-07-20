@@ -81,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 32),
                   Text(
-                    _isSignup ? 'Create your account' : 'Welcome back',
+                    _isSignup ? 'Create your account' : 'Welcome',
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,

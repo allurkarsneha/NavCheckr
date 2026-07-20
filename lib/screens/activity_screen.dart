@@ -7,6 +7,8 @@ import '../theme/app_colors.dart';
 import '../widgets/report_card.dart';
 
 /// Live feed of recent reports saved in Firestore. Readable by guests too.
+/// TODO(experience-feed): evolve this into the full Experience Feed (Nearby /
+/// Following / Bookmarks tabs with user experiences) per the approved mockup.
 class ActivityScreen extends StatelessWidget {
   const ActivityScreen({super.key});
 

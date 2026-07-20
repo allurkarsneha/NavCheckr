@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
-/// Placeholder for Phase-2 route comparison (fastest / safer / accessible with
-/// explainable scores). No routing API is wired in Week-1.
+/// Placeholder for the Routes tab.
+/// TODO(route-options): build the full Route Options / Route Safety Comparison
+/// screen here (fastest vs. safer vs. accessible, each with an explainable
+/// score) per the approved mockup. Single-route preview lives on the Map tab
+/// for now; do NOT add multiple alternative routes in this step.
 class RoutesScreen extends StatelessWidget {
   const RoutesScreen({super.key});
 
