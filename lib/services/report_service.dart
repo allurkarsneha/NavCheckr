@@ -1,20 +1,50 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geoflutterfire_plus/geoflutterfire_plus.dart';
 import '../models/confirmation.dart';
 import '../models/report.dart';
+import '../models/report_review.dart';
 
 /// Outcome of attempting to add a confirmation.
 enum ConfirmResult { success, alreadyDone }
 
 /// Firestore access for condition-based reports (`reports` collection).
 class ReportService {
-  ReportService({FirebaseFirestore? db, FirebaseAuth? auth})
-      : _db = db ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  ReportService({
+    FirebaseFirestore? db,
+    FirebaseAuth? auth,
+    FirebaseFunctions? functions,
+  })  : _db = db ?? FirebaseFirestore.instance,
+        _auth = auth ?? FirebaseAuth.instance,
+        _functions = functions ?? FirebaseFunctions.instance;
 
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
+  final FirebaseFunctions _functions;
+
+  /// Runs the AI + deterministic review of a report draft (the "Review report"
+  /// action). Sends only title/description/category/severity/timeOfDay — no
+  /// uid, coordinates, address, or device data. May throw
+  /// [FirebaseFunctionsException] (unauthenticated / resource-exhausted /
+  /// unavailable / internal).
+  Future<ReportReview> analyzeReportDraft({
+    required String title,
+    required String description,
+    required ReportCategory category,
+    required Severity severity,
+    required TimeOfDay4 timeOfDay,
+  }) async {
+    final callable = _functions.httpsCallable('analyzeReportDraft');
+    final res = await callable.call<dynamic>({
+      'title': title,
+      'description': description,
+      'selectedCategory': category.name,
+      'selectedSeverity': severity.name,
+      'timeOfDay': timeOfDay.name,
+    });
+    return ReportReview.fromMap(Map<String, dynamic>.from(res.data as Map));
+  }
 
   CollectionReference<Map<String, dynamic>> get _col =>
       _db.collection('reports');
@@ -96,9 +126,14 @@ class ReportService {
         .map((s) => s.docs.map(Report.fromDoc).toList());
   }
 
-  /// Creates a new report authored by the current signed-in user.
-  /// Guests (no auth) cannot write — enforced here and in security rules.
+  /// Creates a new report via the secure `submitReport` Cloud Function.
+  /// Clients cannot write `reports` directly (rules deny create), so moderation
+  /// metadata and status are backend-controlled. The geohash is computed
+  /// client-side (from public coordinates) and passed through; the backend sets
+  /// the authoritative geopoint. Throws [FirebaseFunctionsException] on a
+  /// deterministic moderation block (`failed-precondition`) or bad input.
   Future<String> addReport({
+    required String reviewId,
     required String title,
     required ReportCategory category,
     required Severity severity,
@@ -114,35 +149,27 @@ class ReportService {
       throw StateError('You must be signed in to submit a report.');
     }
 
-    // Compute geohash + geoflutterfire `position` when we have coordinates.
     String? geohash;
-    Map<String, dynamic>? position;
     if (latitude != null && longitude != null) {
-      final geoPoint = GeoFirePoint(GeoPoint(latitude, longitude));
-      geohash = geoPoint.geohash;
-      position = geoPoint.data; // {geohash, geopoint} for radius queries
+      geohash = GeoFirePoint(GeoPoint(latitude, longitude)).geohash;
     }
 
-    final report = Report(
-      id: '',
-      uid: user.uid,
-      title: title.trim(),
-      category: category,
-      severity: severity,
-      description: description.trim(),
-      timeOfDay: timeOfDay,
-      latitude: latitude,
-      longitude: longitude,
-      geohash: geohash,
-      placeLabel: placeLabel,
-      anonymous: anonymous,
-    );
-
-    final data = report.toCreateMap();
-    if (position != null) data['position'] = position;
-
-    final ref = await _col.add(data);
-    return ref.id;
+    final callable = _functions.httpsCallable('submitReport');
+    final res = await callable.call<dynamic>({
+      'reviewId': reviewId,
+      'title': title.trim(),
+      'description': description.trim(),
+      'category': category.name,
+      'severity': severity.name,
+      'timeOfDay': timeOfDay.name,
+      'latitude': latitude,
+      'longitude': longitude,
+      'geohash': geohash,
+      'placeLabel': placeLabel,
+      'anonymous': anonymous,
+    });
+    final data = Map<String, dynamic>.from(res.data as Map);
+    return (data['reportId'] ?? '') as String;
   }
 
   CollectionReference<Map<String, dynamic>> get _confirmations =>

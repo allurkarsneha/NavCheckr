@@ -1,12 +1,13 @@
 rules_version = '2';
 
-// NavCheckr Firestore security rules (Week-1 draft).
+// NavCheckr Firestore security rules.
 // Principles:
 //  - Guests (unauthenticated) get READ-ONLY access to public collections.
-//  - Only the authoring user can create a report, and only under their own uid.
-//  - Vote counters (confirmationsCount/resolvedCount/helpfulCount) and status
-//    are LOCKED against client tampering; they move via admin/Cloud Functions.
-//  - Admins (users/{uid}.role == 'admin') can moderate (update/hide/delete).
+//  - Reports are created ONLY by the backend (submitReport Cloud Function via
+//    Admin SDK). Sensitive moderation detail lives in an ADMIN-ONLY
+//    `reportModeration` collection — never on the public report.
+//  - Admin is a Firebase Auth CUSTOM CLAIM (request.auth.token.admin), enforced
+//    here and in admin-only callable Functions.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -19,9 +20,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      return isSignedIn() && request.auth.token.admin == true;
     }
 
     // User profiles: public read; a user may only write their own doc.
@@ -31,31 +30,43 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Condition-based reports.
+    // Public condition-based reports. NO moderation detail is stored here.
     match /reports/{reportId} {
-      allow read: if true; // guests can browse
+      allow read: if true; // guests can browse; app queries filter status
 
-      // Create: must be signed in, must own the doc, counters must start at 0.
-      allow create: if isSignedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'active'
-        && request.resource.data.confirmationsCount == 0
-        && request.resource.data.resolvedCount == 0
-        && request.resource.data.helpfulCount == 0;
+      // Only the backend (submitReport) creates reports.
+      allow create: if false;
 
-      // Author edits: may change their own report content, but NOT the counters
-      // and NOT reassign ownership.
+      // Owners may update ONLY these user-editable fields — a strict allowlist.
+      // All privileged fields (uid, status, counters, position, geohash, and
+      // any moderation field) are therefore locked against forgery.
       allow update: if isOwner(resource.data.uid)
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.confirmationsCount == resource.data.confirmationsCount
-        && request.resource.data.resolvedCount == resource.data.resolvedCount
-        && request.resource.data.helpfulCount == resource.data.helpfulCount;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'category', 'severity', 'timeOfDay',
+          'placeLabel', 'updatedAt'
+        ]);
 
-      // Admin moderation overrides the above.
-      allow update, delete: if isAdmin();
+      allow delete: if false; // moderation goes through admin callables
     }
 
-    // Community confirmations (Phase 2 writes; read-only spine for now).
+    // Admin-only moderation records (AI risk, reasons, reviewer, audit).
+    // Written only by the backend (Admin SDK); readable only by admins.
+    match /reportModeration/{reportId} {
+      allow read: if isAdmin();
+      allow write: if false;
+
+      match /events/{eventId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // Backend-only single-use review records (draft hash + expiry).
+    match /reviewDrafts/{id} {
+      allow read, write: if false;
+    }
+
+    // Community confirmations.
     match /confirmations/{id} {
       allow read: if true;
       allow create: if isSignedIn()
@@ -71,11 +82,18 @@ service cloud.firestore {
       allow update, delete: if isOwner(resource.data.uid) || isAdmin();
     }
 
-    // Moderation flags: only admins read; any signed-in user may flag.
+    // User-submitted abuse flags: only admins read; any signed-in user may
+    // create their own flag. Resolution happens via the resolveFlag callable.
     match /flaggedReports/{id} {
       allow read: if isAdmin();
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.flaggedBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // AI usage / rate-limit docs are backend-only.
+    match /aiUsage/{uid} {
+      allow read, write: if false;
     }
   }
 }

@@ -110,10 +110,6 @@ class Report {
     return 'Location unavailable';
   }
 
-  // TODO(ai-moderation): a future Cloud Function should scan `title`/
-  // `description` for people-targeting language and suggest condition-based
-  // wording before the report is published. Not implemented yet (no AI/LLM).
-
   /// Fields written on CREATE. Counters start at 0 and are locked by security
   /// rules so clients cannot inflate them.
   Map<String, dynamic> toCreateMap() => {

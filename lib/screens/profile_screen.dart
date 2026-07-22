@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/report.dart';
+import '../services/admin_service.dart';
 import '../services/auth_service.dart';
 import '../services/report_service.dart';
 import '../state/session.dart';
 import '../theme/app_colors.dart';
 import '../widgets/report_card.dart';
+import 'admin_screen.dart';
 
 /// Profile: identity, this user's own reports, and sign-out / leave-guest.
 class ProfileScreen extends StatelessWidget {
@@ -29,6 +31,7 @@ class ProfileScreen extends StatelessWidget {
                 ? const _GuestBody()
                 : _MyReports(reports: reports, uid: user.uid),
           ),
+          if (!isGuest) _AdminEntry(admin: context.read<AdminService>()),
           if (!isGuest)
             Padding(
               padding: const EdgeInsets.all(16),
@@ -45,6 +48,31 @@ class ProfileScreen extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Admin moderation entry — renders only when the current user has the admin
+/// custom claim. Access is also enforced by security rules and AdminScreen.
+class _AdminEntry extends StatelessWidget {
+  const _AdminEntry({required this.admin});
+  final AdminService admin;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: admin.isCurrentUserAdmin(),
+      builder: (context, snapshot) {
+        if (snapshot.data != true) return const SizedBox.shrink();
+        return ListTile(
+          leading: const Icon(Icons.shield_outlined, color: AppColors.burgundy),
+          title: const Text('Admin moderation'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const AdminScreen()),
+          ),
+        );
+      },
     );
   }
 }
