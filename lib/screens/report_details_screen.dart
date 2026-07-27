@@ -45,8 +45,6 @@ class ReportDetailsScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
-              const _PhotoPlaceholder(),
-              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -441,42 +439,6 @@ class _SectionLabel extends StatelessWidget {
         fontSize: 16,
         fontWeight: FontWeight.w800,
         color: AppColors.burgundy,
-      ),
-    );
-  }
-}
-
-/// Placeholder banner where report photos will appear.
-/// TODO(photo-support): show real photos here once Firebase Storage photo
-/// upload is added to Add Report. No fake images and no upload in this step.
-class _PhotoPlaceholder extends StatelessWidget {
-  const _PhotoPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 150,
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider),
-      ),
-      child: const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.photo_camera_outlined,
-                size: 34, color: AppColors.burgundy),
-            SizedBox(height: 8),
-            Text(
-              'Photos coming soon',
-              style: TextStyle(
-                color: AppColors.burgundy,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

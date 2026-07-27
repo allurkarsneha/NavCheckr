@@ -5,10 +5,9 @@ import '../models/report.dart';
 import '../services/report_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/report_card.dart';
+import 'experience_feed_screen.dart';
 
 /// Live feed of recent reports saved in Firestore. Readable by guests too.
-/// TODO(experience-feed): evolve this into the full Experience Feed (Nearby /
-/// Following / Bookmarks tabs with user experiences) per the approved mockup.
 class ActivityScreen extends StatelessWidget {
   const ActivityScreen({super.key});
 
@@ -17,7 +16,18 @@ class ActivityScreen extends StatelessWidget {
     final reports = context.read<ReportService>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Nearby Reports')),
+      appBar: AppBar(
+        title: const Text('Nearby Reports'),
+        actions: [
+          IconButton(
+            tooltip: 'Community experiences',
+            icon: const Icon(Icons.forum_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ExperienceFeedScreen()),
+            ),
+          ),
+        ],
+      ),
       body: StreamBuilder<List<Report>>(
         stream: reports.watchRecent(),
         builder: (context, snapshot) {

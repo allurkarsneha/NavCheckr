@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../screens/auth_gate.dart';
 import '../services/admin_service.dart';
 import '../services/auth_service.dart';
+import '../services/experience_service.dart';
 import '../services/places_service.dart';
 import '../services/report_service.dart';
 import '../services/route_service.dart';
@@ -31,6 +32,7 @@ class _NavCheckrAppState extends State<NavCheckrApp> {
       providers: [
         Provider<AuthService>(create: (_) => AuthService()),
         Provider<ReportService>(create: (_) => ReportService()),
+        Provider<ExperienceService>(create: (_) => ExperienceService()),
         Provider<AdminService>(create: (_) => AdminService()),
         Provider<PlacesService>(create: (_) => PlacesService()),
         Provider<RouteService>(create: (_) => RouteService()),

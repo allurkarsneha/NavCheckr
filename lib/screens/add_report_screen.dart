@@ -15,7 +15,15 @@ import 'pick_location_screen.dart';
 /// Add a condition-based report. NavCheckr reports places, not people — the
 /// category list is deliberately limited to conditions.
 class AddReportScreen extends StatefulWidget {
-  const AddReportScreen({super.key});
+  const AddReportScreen({
+    super.key,
+    this.initialLocation,
+    this.initialPlaceLabel,
+  });
+
+  /// Optional prefilled location (e.g. opened from Bus Stop Details).
+  final LatLng? initialLocation;
+  final String? initialPlaceLabel;
 
   @override
   State<AddReportScreen> createState() => _AddReportScreenState();
@@ -78,6 +86,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
   @override
   void initState() {
     super.initState();
+    // Prefill location when opened from Bus Stop Details.
+    _location = widget.initialLocation;
+    _placeLabel = widget.initialPlaceLabel;
     _resolveDeviceLocation();
   }
 

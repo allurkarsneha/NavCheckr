@@ -74,12 +74,45 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Location experiences.
+    // Community experiences (Build 2). Public read; authenticated create with
+    // immutable ownership; counters locked; owner-only content edits + delete.
     match /experiences/{id} {
       allow read: if true;
+
       allow create: if isSignedIn()
-        && request.resource.data.uid == request.auth.uid;
-      allow update, delete: if isOwner(resource.data.uid) || isAdmin();
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.helpfulCount == 0
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 500
+        && request.resource.data.photoUrls is list
+        && request.resource.data.photoUrls.size() <= 3
+        && request.resource.data.photoPaths is list
+        && request.resource.data.photoPaths.size() <= 3;
+
+      // Owner may edit ONLY content fields — authorId, status, counters,
+      // position, geohash, photos, and isAnonymous are all locked.
+      allow update: if isOwner(resource.data.authorId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'experienceType', 'feeling', 'timeOfDay', 'tags', 'note',
+          'locationLabel', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(resource.data.authorId) || isAdmin();
+
+      // Deterministic per-user helpful marks (doc id == uid), so a user cannot
+      // inflate the count. The displayed count is derived from these docs.
+      // A user may NOT mark their own experience helpful.
+      match /helpfulBy/{uid} {
+        allow read: if true;
+        allow create: if isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/experiences/$(id)).data.authorId
+             != request.auth.uid;
+        allow delete: if isSignedIn() && request.auth.uid == uid;
+        allow update: if false;
+      }
     }
 
     // User-submitted abuse flags: only admins read; any signed-in user may

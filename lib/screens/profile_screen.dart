@@ -9,7 +9,10 @@ import '../services/report_service.dart';
 import '../state/session.dart';
 import '../theme/app_colors.dart';
 import '../widgets/report_card.dart';
+import 'add_experience_screen.dart';
 import 'admin_screen.dart';
+import 'experience_feed_screen.dart';
+import 'my_experiences_screen.dart';
 
 /// Profile: identity, this user's own reports, and sign-out / leave-guest.
 class ProfileScreen extends StatelessWidget {
@@ -26,6 +29,7 @@ class ProfileScreen extends StatelessWidget {
       body: Column(
         children: [
           _ProfileHeader(isGuest: isGuest, user: user, reports: reports),
+          if (!isGuest) const _ExperienceLinks(),
           Expanded(
             child: isGuest
                 ? const _GuestBody()
@@ -48,6 +52,46 @@ class ProfileScreen extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Community experience shortcuts on Profile (Build 2). No new nav tab.
+class _ExperienceLinks extends StatelessWidget {
+  const _ExperienceLinks();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.forum_outlined, color: AppColors.burgundy),
+          title: const Text('Community experiences'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const ExperienceFeedScreen()),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.add_comment_outlined,
+              color: AppColors.burgundy),
+          title: const Text('Share an experience'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const AddExperienceScreen()),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.history_edu_outlined,
+              color: AppColors.burgundy),
+          title: const Text('My experiences'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const MyExperiencesScreen()),
+          ),
+        ),
+        const Divider(height: 1),
+      ],
     );
   }
 }

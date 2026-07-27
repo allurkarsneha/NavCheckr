@@ -3,7 +3,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../models/experience.dart';
 import '../models/report.dart';
+import '../services/experience_service.dart';
 import '../services/location_service.dart';
 import '../services/places_service.dart';
 import '../services/report_service.dart';
@@ -11,43 +13,16 @@ import '../services/route_scorer.dart';
 import '../services/route_service.dart';
 import '../state/map_focus.dart';
 import '../theme/app_colors.dart';
-import '../widgets/report_card.dart';
+import '../widgets/rail_cards.dart';
+import 'activity_screen.dart';
+import 'experience_details_screen.dart';
+import 'experience_feed_screen.dart';
 import 'place_search_screen.dart';
 import 'report_details_screen.dart';
 
-/// Home filter chips shown above the map. Each maps to a set of categories.
-enum HomeFilter {
-  all('All'),
-  safety('Safety'),
-  lighting('Lighting'),
-  accessibility('Accessibility'),
-  busStops('Bus Stops');
-
-  const HomeFilter(this.label);
-  final String label;
-
-  bool matches(ReportCategory c) {
-    switch (this) {
-      case HomeFilter.all:
-        return true;
-      case HomeFilter.safety:
-        return c == ReportCategory.unsafeWaitingArea ||
-            c == ReportCategory.dangerousCrossing ||
-            c == ReportCategory.positiveSafeArea;
-      case HomeFilter.lighting:
-        return c == ReportCategory.poorLighting || c == ReportCategory.wellLit;
-      case HomeFilter.accessibility:
-        return c == ReportCategory.accessibilityIssue ||
-            c == ReportCategory.brokenPavement ||
-            c == ReportCategory.blockedSidewalk;
-      case HomeFilter.busStops:
-        return c == ReportCategory.isolatedBusStop;
-    }
-  }
-}
-
 /// The Map tab IS the Home screen: a live GoogleMap with report pins, an
-/// optional walking-route preview + safety score, and a filterable list below.
+/// optional walking-route preview, and two horizontal sections (Nearby Reports
+/// and Nearby Experiences). Detailed filtering lives on the full feed screens.
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
 
@@ -66,7 +41,6 @@ class _MapScreenState extends State<MapScreen> {
   //  - user notification preferences: 1 mile / 3 miles / 5 miles,
   //    high-severity only, night alerts, accessibility alerts
 
-  HomeFilter _filter = HomeFilter.all;
   LatLng? _center; // user's current location, if permission granted
   bool _locationChecked = false;
 
@@ -250,10 +224,6 @@ class _MapScreenState extends State<MapScreen> {
               // TODO: notifications later use FCM.
               onNotifications: () => _soon('Notifications'),
             ),
-            _FilterChips(
-              selected: _filter,
-              onSelect: (f) => setState(() => _filter = f),
-            ),
             Expanded(
               child: !_locationChecked
                   ? const Center(child: CircularProgressIndicator())
@@ -262,16 +232,14 @@ class _MapScreenState extends State<MapScreen> {
                       builder: (context, snapshot) {
                         final loading = snapshot.connectionState ==
                             ConnectionState.waiting;
+                        // Home shows ALL nearby reports (no category filter).
                         final all = snapshot.data ?? const <Report>[];
-                        final filtered = all
-                            .where((r) => _filter.matches(r.category))
-                            .toList();
 
                         return Column(
                           children: [
                             _HomeMap(
                               center: _center,
-                              reports: filtered,
+                              reports: all,
                               routePoints: _route?.points ?? const [],
                               destination: destinationLatLng,
                               destinationTitle: _destination?.name,
@@ -296,14 +264,38 @@ class _MapScreenState extends State<MapScreen> {
                                 onClear: _clearRoute,
                               ),
                             Expanded(
-                              child: _NearbyList(
-                                subtitle: nearbyMode
-                                    ? 'Within ${nearbyRadiusMiles.toStringAsFixed(0)} miles'
-                                    : 'Recent reports',
-                                loading: loading,
-                                error: snapshot.error,
-                                hasAny: all.isNotEmpty,
-                                filtered: filtered,
+                              child: ListView(
+                                padding: const EdgeInsets.only(bottom: 96),
+                                children: [
+                                  _SectionHeader(
+                                    title: 'Nearby Reports',
+                                    subtitle:
+                                        'Current conditions reported around you',
+                                    onSeeAll: () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => const ActivityScreen(),
+                                      ),
+                                    ),
+                                  ),
+                                  _ReportsRail(
+                                    loading: loading,
+                                    error: snapshot.error,
+                                    reports: all,
+                                    hasAny: all.isNotEmpty,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  _SectionHeader(
+                                    title: 'Nearby Experiences',
+                                    subtitle: 'How people recently felt nearby',
+                                    onSeeAll: () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            const ExperienceFeedScreen(),
+                                      ),
+                                    ),
+                                  ),
+                                  _ExperiencesRail(center: _center),
+                                ],
                               ),
                             ),
                           ],
@@ -712,34 +704,151 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _FilterChips extends StatelessWidget {
-  const _FilterChips({required this.selected, required this.onSelect});
-  final HomeFilter selected;
-  final ValueChanged<HomeFilter> onSelect;
+/// Header for a Home section: title + subtitle + "See all".
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.title,
+    required this.subtitle,
+    required this.onSeeAll,
+  });
+  final String title;
+  final String subtitle;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.burgundy,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onSeeAll, child: const Text('See all')),
+        ],
+      ),
+    );
+  }
+}
+
+const double _railHeight = 168;
+
+/// Horizontal rail of nearby reports (current conditions).
+class _ReportsRail extends StatelessWidget {
+  const _ReportsRail({
+    required this.loading,
+    required this.error,
+    required this.reports,
+    required this.hasAny,
+  });
+  final bool loading;
+  final Object? error;
+  final List<Report> reports;
+  final bool hasAny;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        itemCount: HomeFilter.values.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final f = HomeFilter.values[i];
-          final isSelected = f == selected;
-          return ChoiceChip(
-            label: Text(f.label),
-            selected: isSelected,
-            onSelected: (_) => onSelect(f),
-            selectedColor: AppColors.burgundy.withValues(alpha: 0.14),
-            labelStyle: TextStyle(
-              color: isSelected ? AppColors.burgundy : AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
+      height: _railHeight,
+      child: Builder(builder: (context) {
+        if (loading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (error != null) {
+          return _RailMessage(
+              icon: Icons.error_outline, text: 'Could not load reports.');
+        }
+        if (reports.isEmpty) {
+          return _RailMessage(
+            icon: Icons.inbox_outlined,
+            text: hasAny
+                ? 'Nothing for this filter.'
+                : 'No reports nearby yet.',
+          );
+        }
+        return ListView.builder(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          itemCount: reports.length,
+          itemBuilder: (_, i) => ReportRailCard(
+            report: reports[i],
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                  builder: (_) => ReportDetailsScreen(report: reports[i])),
             ),
-            side: BorderSide(
-              color: isSelected ? AppColors.burgundy : AppColors.divider,
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// Horizontal rail of nearby experiences (how people felt).
+class _ExperiencesRail extends StatelessWidget {
+  const _ExperiencesRail({required this.center});
+  final LatLng? center;
+
+  @override
+  Widget build(BuildContext context) {
+    final service = context.read<ExperienceService>();
+    final stream = center != null
+        ? service.watchNearby(
+            latitude: center!.latitude,
+            longitude: center!.longitude,
+            radiusKm: _MapScreenState.nearbyRadiusKm,
+          )
+        : service.watchRecent();
+
+    return SizedBox(
+      height: _railHeight,
+      child: StreamBuilder<List<Experience>>(
+        stream: stream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return _RailMessage(
+                icon: Icons.error_outline,
+                text: 'Could not load experiences.');
+          }
+          final items = snapshot.data ?? const <Experience>[];
+          if (items.isEmpty) {
+            return _RailMessage(
+              icon: Icons.mood_outlined,
+              text: 'No experiences shared nearby yet.',
+            );
+          }
+          return ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: items.length,
+            itemBuilder: (_, i) => ExperienceRailCard(
+              experience: items[i],
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) =>
+                        ExperienceDetailsScreen(experience: items[i])),
+              ),
             ),
           );
         },
@@ -748,106 +857,27 @@ class _FilterChips extends StatelessWidget {
   }
 }
 
-class _NearbyList extends StatelessWidget {
-  const _NearbyList({
-    required this.subtitle,
-    required this.loading,
-    required this.error,
-    required this.hasAny,
-    required this.filtered,
-  });
-
-  final String subtitle;
-  final bool loading;
-  final Object? error;
-  final bool hasAny;
-  final List<Report> filtered;
-
+class _RailMessage extends StatelessWidget {
+  const _RailMessage({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              const Text(
-                'Nearby Reports',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.burgundy,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(child: _body(context)),
-      ],
-    );
-  }
-
-  Widget _body(BuildContext context) {
-    if (loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (error != null) {
-      return _empty(Icons.error_outline, 'Could not load reports', '$error');
-    }
-    if (filtered.isEmpty) {
-      return _empty(
-        Icons.inbox_outlined,
-        hasAny ? 'Nothing for this filter' : 'No reports yet',
-        hasAny
-            ? 'Try a different category filter above.'
-            : 'Be the first — tap + to add a condition report.',
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 88),
-      itemCount: filtered.length,
-      itemBuilder: (_, i) => ReportCard(report: filtered[i]),
-    );
-  }
-
-  Widget _empty(IconData icon, String title, String body) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: AppColors.burgundy),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.burgundy,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
+            Icon(icon, color: AppColors.burgundy),
+            const SizedBox(height: 8),
+            Text(text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary)),
           ],
         ),
       ),
     );
   }
 }
+
